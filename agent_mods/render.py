@@ -449,29 +449,28 @@ body { padding: 10px; }
 /* Contained ambient brand halo behind the bottom-right icon mark */
 .icon-halo {
   position: absolute;
-  right: -24px;
-  bottom: -28px;
-  width: 120px;
-  height: 120px;
+  right: -46px;
+  bottom: -52px;
+  width: 170px;
+  height: 170px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--agent-color, #64748B) 0%, transparent 68%);
-  opacity: 0.24;
-  filter: blur(12px);
+  background: radial-gradient(circle closest-side, var(--agent-color, #64748B) 0%, transparent 100%);
+  opacity: 0.28;
   pointer-events: none;
   z-index: 0;
   transition: opacity 0.18s ease, transform 0.2s ease;
 }
 .row.tier-quiet .icon-halo {
-  width: 82px;
-  height: 82px;
-  right: -18px;
-  bottom: -22px;
-  opacity: 0.16;
+  width: 120px;
+  height: 120px;
+  right: -32px;
+  bottom: -36px;
+  opacity: 0.20;
 }
 .row:hover .icon-halo,
 .row.is-current .icon-halo {
-  opacity: 0.42;
-  transform: scale(1.08);
+  opacity: 0.46;
+  transform: scale(1.06);
 }
 
 /* Full-color brand mark peeking from bottom-right with subtle halo glow */
@@ -482,23 +481,21 @@ body { padding: 10px; }
   width: 78px;
   height: 78px;
   opacity: 0.36;
-  filter: drop-shadow(0 0 12px var(--agent-color, transparent));
   pointer-events: none;
   z-index: 0;
-  transition: opacity 0.18s ease, transform 0.2s ease, filter 0.18s ease;
+  transition: opacity 0.18s ease, transform 0.2s ease;
 }
 .row.tier-quiet .watermark {
   width: 48px;
   height: 48px;
   right: -5px;
   bottom: -8px;
-  opacity: 0.24;
+  opacity: 0.26;
 }
 .row:hover .watermark,
 .row.is-current .watermark {
-  opacity: 0.56;
+  opacity: 0.58;
   transform: scale(1.05);
-  filter: drop-shadow(0 0 16px var(--agent-color, transparent));
 }
 .watermark svg {
   width: 100%;

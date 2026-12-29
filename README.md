@@ -1,5 +1,7 @@
 # iTerm2 Agent Mods
 
+![Agent Fleet Toolbelt — Status and Repo views](docs/toolbelt-preview.png)
+
 Visual icons, live status metadata, custom Status Bar widgets, clickable HTML dashboard popovers, dynamic tab titles, and iTerm2 3.7 **OSC 21337** Session Status integration for terminal coding agents.
 
 Zero external dependencies — pure Python 3 stdlib + iTerm2's built-in Python API.

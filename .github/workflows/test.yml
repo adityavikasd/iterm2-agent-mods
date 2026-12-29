@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Run plugin self-test
+        run: python3 iterm2/AutoLaunch/agent_mods.py --self-test
+      - name: Validate JSON config snippets
+        run: |
+          python3 -m json.tool configs/default-config.json > /dev/null
+          python3 -m json.tool configs/claude-settings.snippet.json > /dev/null
+          python3 -m json.tool configs/gemini-settings.snippet.json > /dev/null

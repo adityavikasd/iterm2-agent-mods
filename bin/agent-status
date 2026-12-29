@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Universal CLI to report, clear, list, and wrap coding agent status in iTerm2."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent_mods.config import load_config
+from agent_mods.osc import build_bundle, build_clear_bundle, write_to_tty
+from agent_mods.registry import resolve_agent, resolve_status
+from agent_mods.render import format_session_bar
+from agent_mods.state import StateStore, current_tty, normalize_session_id
+
+
+def _cmd_set(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = StateStore(args.state_dir)
+    cwd = args.cwd or os.getcwd()
+    rec = store.upsert(
+        agent=args.agent,
+        state=args.state,
+        session_id=args.session_id,
+        tty=args.tty if args.tty is not None else current_tty(),
+        pid=args.pid or 0,
+        cwd=cwd,
+        project=args.project,
+        branch=args.branch,
+        model=args.model,
+        tool=args.tool,
+        detail=args.detail,
+        task=args.task,
+        subagents=args.subagents,
+        source=args.source,
+        event=args.event or args.state,
+    )
+    if not args.no_osc:
+        seq = build_bundle(
+            agent=rec.agent,
+            state=rec.state,
+            detail=rec.detail or rec.tool or rec.task,
+            model=rec.model,
+            branch=rec.branch,
+            glyph_mode=cfg.glyph_mode,
+            emit_7501=args.osc7501 or cfg.emit_osc_7501,
+            emit_user_vars=cfg.emit_osc_1337_user_vars,
+            progress=args.progress,
+        )
+        write_to_tty(seq, tty_path=rec.tty or None)
+    if args.json:
+        print(json.dumps(rec.to_dict(), indent=2))
+    return 0
+
+
+def _cmd_clear(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = StateStore(args.state_dir)
+    sid = normalize_session_id(args.session_id or os.environ.get("ITERM_SESSION_ID", ""))
+    tty = args.tty if args.tty is not None else current_tty()
+    removed = store.clear(session_id=sid, tty=tty, pid=args.pid or 0)
+    if not args.no_osc:
+        seq = build_clear_bundle(
+            emit_7501=args.osc7501 or cfg.emit_osc_7501,
+            emit_user_vars=cfg.emit_osc_1337_user_vars,
+        )
+        write_to_tty(seq, tty_path=tty or None)
+    if args.json:
+        print(json.dumps({"cleared": removed}))
+    return 0
+
+
+def _cmd_list(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = StateStore(args.state_dir)
+    ttl = args.stale_ttl if args.stale_ttl is not None else cfg.stale_ttl_seconds
+    recs = store.list_all(stale_ttl_seconds=ttl, prune=args.prune)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in recs], indent=2))
+        return 0
+    if not recs:
+        print("No active agents.")
+        return 0
+    now = time.time()
+    for r in recs:
+        line = format_session_bar(r, cfg, now=now)
+        proj = f" [{r.project}]" if r.project else ""
+        branch = f" ({r.branch})" if r.branch else ""
+        print(f"{line}{proj}{branch}")
+    return 0
+
+
+def _cmd_get(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = StateStore(args.state_dir)
+    sid = normalize_session_id(args.session_id or os.environ.get("ITERM_SESSION_ID", ""))
+    tty = args.tty if args.tty is not None else current_tty()
+    rec = store.get(session_id=sid, tty=tty, pid=args.pid or 0)
+    if args.json:
+        print(json.dumps(rec.to_dict() if rec else None, indent=2))
+        return 0
+    if not rec:
+        print("No agent active in this session.")
+        return 1
+    print(format_session_bar(rec, cfg))
+    return 0
+
+
+def _cmd_emit_osc(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    seq = build_bundle(
+        agent=resolve_agent(args.agent).id,
+        state=resolve_status(args.state).id,
+        detail=args.detail or "",
+        model=args.model or "",
+        branch=args.branch or "",
+        glyph_mode=args.glyph_mode or cfg.glyph_mode,
+        emit_7501=args.osc7501,
+        emit_user_vars=not args.no_user_vars,
+        progress=args.progress,
+        in_tmux=args.in_tmux,
+    )
+    sys.stdout.write(seq)
+    sys.stdout.flush()
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = StateStore(args.state_dir)
+    cmd = list(args.command)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("agent-status run: missing command after '--'", file=sys.stderr)
+        return 2
+
+    ag = resolve_agent(args.agent)
+    sid = normalize_session_id(os.environ.get("ITERM_SESSION_ID", ""))
+    tty = current_tty()
+    cwd = os.getcwd()
+
+    rec = store.upsert(
+        agent=ag.id,
+        state="working",
+        session_id=sid,
+        tty=tty,
+        pid=os.getpid(),
+        cwd=cwd,
+        detail=f"Running {Path(cmd[0]).name}",
+        source="cli",
+        event="start",
+    )
+    write_to_tty(
+        build_bundle(
+            agent=rec.agent,
+            state="working",
+            detail=rec.detail,
+            branch=rec.branch,
+            glyph_mode=cfg.glyph_mode,
+            emit_7501=cfg.emit_osc_7501,
+            emit_user_vars=cfg.emit_osc_1337_user_vars,
+        ),
+        tty_path=tty or None,
+    )
+
+    rc = 1
+    try:
+        proc = subprocess.run(cmd, check=False)
+        rc = proc.returncode
+    except KeyboardInterrupt:
+        rc = 130
+    finally:
+        if rc == 0:
+            store.clear(session_id=sid, tty=tty, pid=os.getpid())
+            write_to_tty(
+                build_clear_bundle(
+                    emit_7501=cfg.emit_osc_7501,
+                    emit_user_vars=cfg.emit_osc_1337_user_vars,
+                ),
+                tty_path=tty or None,
+            )
+        else:
+            store.upsert(
+                agent=ag.id,
+                state="error",
+                session_id=sid,
+                tty=tty,
+                pid=os.getpid(),
+                cwd=cwd,
+                detail=f"Exited with code {rc}",
+                source="cli",
+                event="exit",
+            )
+            write_to_tty(
+                build_bundle(
+                    agent=ag.id,
+                    state="error",
+                    detail=f"Exited with code {rc}",
+                    glyph_mode=cfg.glyph_mode,
+                    emit_7501=cfg.emit_osc_7501,
+                    emit_user_vars=cfg.emit_osc_1337_user_vars,
+                ),
+                tty_path=tty or None,
+            )
+    return rc
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="agent-status",
+        description="Manage coding agent icons and live status metadata for iTerm2.",
+    )
+    p.add_argument("--state-dir", help="Override state directory path")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    ps = sub.add_parser("set", help="Set status for an agent session")
+    ps.add_argument("agent", help="Agent name (claude, codex, antigravity, gemini, cursor, qwen, opencode, aider, custom)")
+    ps.add_argument("state", help="Status (working, waiting, done, error, background, idle)")
+    ps.add_argument("--detail")
+    ps.add_argument("--task")
+    ps.add_argument("--tool")
+    ps.add_argument("--model")
+    ps.add_argument("--branch")
+    ps.add_argument("--project")
+    ps.add_argument("--cwd")
+    ps.add_argument("--subagents", type=int)
+    ps.add_argument("--progress", type=int)
+    ps.add_argument("--session-id")
+    ps.add_argument("--tty")
+    ps.add_argument("--pid", type=int)
+    ps.add_argument("--event")
+    ps.add_argument("--source", default="cli")
+    ps.add_argument("--no-osc", action="store_true")
+    ps.add_argument("--osc7501", action="store_true")
+    ps.add_argument("--json", action="store_true")
+    ps.set_defaults(func=_cmd_set)
+
+    pc = sub.add_parser("clear", help="Clear agent status for a session")
+    pc.add_argument("--session-id")
+    pc.add_argument("--tty")
+    pc.add_argument("--pid", type=int)
+    pc.add_argument("--no-osc", action="store_true")
+    pc.add_argument("--osc7501", action="store_true")
+    pc.add_argument("--json", action="store_true")
+    pc.set_defaults(func=_cmd_clear)
+
+    pl = sub.add_parser("list", help="List all active agent sessions")
+    pl.add_argument("--stale-ttl", type=int)
+    pl.add_argument("--prune", action="store_true")
+    pl.add_argument("--json", action="store_true")
+    pl.set_defaults(func=_cmd_list)
+
+    pg = sub.add_parser("get", help="Show status for the current session")
+    pg.add_argument("--session-id")
+    pg.add_argument("--tty")
+    pg.add_argument("--pid", type=int)
+    pg.add_argument("--json", action="store_true")
+    pg.set_defaults(func=_cmd_get)
+
+    pe = sub.add_parser("emit-osc", help="Print raw OSC escape sequences to stdout")
+    pe.add_argument("agent")
+    pe.add_argument("state")
+    pe.add_argument("--detail")
+    pe.add_argument("--model")
+    pe.add_argument("--branch")
+    pe.add_argument("--glyph-mode", choices=("unicode", "nerd", "ascii"))
+    pe.add_argument("--progress", type=int)
+    pe.add_argument("--osc7501", action="store_true")
+    pe.add_argument("--no-user-vars", action="store_true")
+    pe.add_argument("--in-tmux", action="store_true", default=None)
+    pe.set_defaults(func=_cmd_emit_osc)
+
+    pr = sub.add_parser("run", help="Run an agent CLI while tracking its status")
+    pr.add_argument("agent")
+    pr.add_argument("command", nargs=argparse.REMAINDER)
+    pr.set_defaults(func=_cmd_run)
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

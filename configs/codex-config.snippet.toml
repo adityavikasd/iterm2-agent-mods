@@ -1,0 +1,2 @@
+# Add this line to ~/.codex/config.toml (replace __REPO_DIR__ with the path to iterm2-agent-mods):
+notify = ["python3", "__REPO_DIR__/hooks/codex_hook.py"]

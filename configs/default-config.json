@@ -1,0 +1,20 @@
+{
+  "glyph_mode": "unicode",
+  "animate_spinners": true,
+  "tab_color_mode": "status",
+  "reset_tab_color_when_inactive": true,
+  "enable_badge": false,
+  "title_show_project": true,
+  "title_show_detail": true,
+  "title_max_detail_len": 28,
+  "emit_osc_7501": false,
+  "emit_osc_1337_user_vars": true,
+  "inject_osc_21337": true,
+  "enable_toolbelt": true,
+  "fleet_bar_style": "icons",
+  "poll_interval": 1.0,
+  "enable_process_detection": true,
+  "stale_ttl_seconds": 21600,
+  "done_expire_seconds": 0,
+  "agent_overrides": {}
+}

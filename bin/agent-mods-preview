@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Render an ANSI terminal preview and/or HTML visual gallery of iTerm2 Agent Mods."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent_mods.config import load_config
+from agent_mods.registry import all_agents, all_statuses, hex_to_rgb, resolve_agent, resolve_status
+from agent_mods.render import format_fleet_bar, format_session_bar, format_tab_title, render_gallery_html
+from agent_mods.state import AgentRecord
+
+
+def _fg(hex_color: str) -> str:
+    r, g, b = hex_to_rgb(hex_color)
+    return f"\033[38;2;{r};{g};{b}m"
+
+
+def _bg(hex_color: str) -> str:
+    r, g, b = hex_to_rgb(hex_color)
+    return f"\033[48;2;{r};{g};{b}m"
+
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+
+
+def print_ansi_preview(glyph_mode: str) -> None:
+    cfg = load_config()
+    cfg.glyph_mode = glyph_mode
+    now = time.time()
+
+    print(f"\n{BOLD}iTerm2 Agent Mods — Visual Legend ({glyph_mode} mode){RESET}\n")
+    print(f"{BOLD}Agents{RESET}")
+    for ag in all_agents():
+        badge = f"{_bg(ag.bg_tint)}{_fg(ag.accent)} {ag.glyph(glyph_mode)} {ag.name:<14}{RESET}"
+        print(f"  {badge}  {DIM}id={ag.id:<11} color={ag.color} ascii={ag.ascii_glyph}{RESET}")
+
+    print(f"\n{BOLD}Statuses (OSC 21337 + Tab Dot){RESET}")
+    for st in all_statuses():
+        pill = f"{_bg(st.badge_bg)}{_fg(st.text_color)} {st.icon(glyph_mode)} {st.label:<10}{RESET}"
+        dot = f"{_fg(st.dot_color)}●{RESET}"
+        print(f"  {dot} {pill}  {DIM}dot={st.dot_color} priority={st.priority}{RESET}")
+
+    demo = [
+        AgentRecord(agent="claude", state="waiting", project="backend-api", branch="feat/webhook-retries", tool="Bash", detail="Run pytest?", state_changed_at=now - 72),
+        AgentRecord(agent="codex", state="working", project="web-app", branch="main", tool="Edit", detail="StatusBanner.tsx", state_changed_at=now - 140),
+        AgentRecord(agent="antigravity", state="done", project="iterm2-agent-mods", branch="main", detail="20 icons built", state_changed_at=now - 20),
+        AgentRecord(agent="gemini", state="background", project="docs", tool="Search", detail="API specs", state_changed_at=now - 310),
+        AgentRecord(agent="cursor", state="error", project="api-contracts", detail="Schema mismatch", state_changed_at=now - 15),
+    ]
+
+    print(f"\n{BOLD}Status Bar Previews{RESET}")
+    print(f"  Fleet (icons) : {format_fleet_bar(demo, cfg, style_override='icons')}")
+    print(f"  Fleet (agents): {format_fleet_bar(demo, cfg, style_override='agents')}")
+    print(f"  Fleet (full)  : {format_fleet_bar(demo, cfg, style_override='full')}")
+    print(f"  Active tab    : {format_session_bar(demo[0], cfg, now=now)}")
+
+    print(f"\n{BOLD}Tab Title Previews{RESET}")
+    for r in demo:
+        st = resolve_status(r.state)
+        ag = resolve_agent(r.agent)
+        dot = f"{_fg(st.dot_color)}●{RESET}"
+        print(f"  {dot} {_fg(ag.accent)}{format_tab_title(r, cfg)}{RESET}")
+    print()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Preview iTerm2 Agent Mods visual style")
+    parser.add_argument("--glyph-mode", choices=("unicode", "nerd", "ascii"), default="unicode")
+    parser.add_argument("--html", metavar="PATH", help="Write standalone HTML visual gallery to PATH")
+    args = parser.parse_args()
+
+    print_ansi_preview(args.glyph_mode)
+    if args.html:
+        cfg = load_config()
+        cfg.glyph_mode = args.glyph_mode
+        out = Path(args.html).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(render_gallery_html(cfg), encoding="utf-8")
+        print(f"Wrote HTML gallery to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
